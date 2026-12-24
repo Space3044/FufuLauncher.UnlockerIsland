@@ -22,6 +22,7 @@ Licensed under the AGPL-3.0 License.
 
 #include "../Config/Config.h"
 #include "Hooks.h"
+#include "OfflineServicePolicy.h"
 
 #pragma comment(lib, "psapi.lib")
 #pragma comment(lib, "wininet.lib")
@@ -118,6 +119,12 @@ std::mutex g_DialogMutex;
 
 void DialogWorker()
 {
+    if (!OfflineServicePolicy::IsRemoteDialogEnabled)
+    {
+        LogToFile("Remote dialog polling disabled in offline edition");
+        return;
+    }
+
     std::string lastText = "";
     while (true)
     {
@@ -357,7 +364,8 @@ enum class AuthResult
     SUCCESS,
     FAILED,
     NET_ERROR,
-    BANNED_UID
+    BANNED_UID,
+    OFFLINE_DISABLED
 };
 
 std::vector<uint32_t> ReadUidsFromFile()
@@ -425,6 +433,11 @@ std::vector<uint32_t> ReadUidsFromFile()
 
 AuthResult CheckRemoteStatus(const std::vector<uint32_t>& uidList)
 {
+    if (!OfflineServicePolicy::IsRemoteAuthEnabled)
+    {
+        return AuthResult::OFFLINE_DISABLED;
+    }
+
     AuthResult result = AuthResult::NET_ERROR;
     HINTERNET hInternet = InternetOpenA("FufuLauncher Unlock/1.7.2.0", INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
 
@@ -543,9 +556,13 @@ void MainWorker(HMODULE hMod)
 
             LogToFile("Checking ban for " + std::to_string(uidList.size()) + " UID(s)");
             AuthResult res = CheckRemoteStatus(uidList);
-            LogToFile("AuthResult = " + std::to_string((int)res) + " (0=OK,1=FAIL,2=NET_ERR,3=BANNED)");
+            LogToFile("AuthResult = " + std::to_string((int)res) + " (0=OK,1=FAIL,2=NET_ERR,3=BANNED,4=OFFLINE)");
 
-            if (res == AuthResult::FAILED || res == AuthResult::BANNED_UID)
+            if (res == AuthResult::OFFLINE_DISABLED)
+            {
+                LogToFile("Remote auth/ban check disabled in offline edition");
+            }
+            else if (res == AuthResult::FAILED || res == AuthResult::BANNED_UID)
             {
                 LogToFile("!!! TERMINATING - " + std::string(
                     res == AuthResult::BANNED_UID ? "UID BANNED" : "ACCESS REVOKED"));
